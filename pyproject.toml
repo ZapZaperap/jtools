@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jtools"
+version = "1.0"
+description = "Shared tools for QuTiP and scientific computing"
+authors = [{name = "Josias Langbehn"}]
+readme = "README.md"
+dependencies = [
+    "h5py>=2.10",
+    "matplotlib>=3.3.4",
+    "numpy>=1.24",
+    "qutip>=4.7.1",
+    "scipy>=1.6",
+    "sympy>=1.12",
+    "tqdm",
+]
+
+[tool.setuptools]
+packages = ["jtools"]
+
+[tool.setuptools.package-data]
+jtools = ["mathematica/*.m"]
