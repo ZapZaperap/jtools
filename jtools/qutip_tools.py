@@ -6,7 +6,6 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-import os
 
 import numpy as np
 import qutip as qt
@@ -16,10 +15,6 @@ import scipy.integrate as scintegrate
 
 from sympy.physics.quantum.cg import CG as clebsch_gordan
 import warnings
-import multiprocessing as mp
-import h5py
-import time
-import datetime as dt
 
 import matplotlib.pyplot as plt
 
@@ -36,6 +31,7 @@ sm = 1 / 2 * (sx - 1j * sy)
 s0 = qt.qeye(2)
 
 def qt_to_np(qt_obj):
+    """Convert a QuTiP object or a sequence of objects to dense NumPy arrays."""
     if isinstance(qt_obj, qt.Qobj):
         return qt_obj.full()
     if isinstance(qt_obj, (np.ndarray, list)):
@@ -1075,12 +1071,14 @@ def generate_gell_mann(
 
 
 def lc_basis(basis, vec):
+    """Form a linear combination of basis operators with the supplied coefficients."""
     if len(basis) != len(vec):
         raise ValueError
     return sum([x * y for x, y in zip(basis, vec)])
 
 
 def resample_trajectories(traj_arr, no_resamplings, verbose=True):
+    """Estimate the mean and standard deviation of bootstrapped expectation traces."""
     if verbose:
         logger.debug("Resampling %d trajectories %d times", traj_arr.shape[0], no_resamplings)
     resampling_indices = np.random.choice(
@@ -1239,155 +1237,6 @@ def op_to_vec(op, basis):
     if op.shape[0] ** 2 != len(basis):
         raise ValueError
     return np.array([(op * x.dag()).tr() for x in basis])
-
-
-def my_parallel_map(task, values, task_args=tuple(), task_kwargs={}, **kwargs):
-    """
-    Parallel execution of a mapping of `values` to the function `task`. This
-    is functionally equivalent to::
-
-        result = [task(value, *task_args, **task_kwargs) for value in values]
-
-    Parameters
-    ----------
-    task : a Python function
-        The function that is to be called for each value in ``task_vec``.
-    values : array / list
-        The list or array of values for which the ``task`` function is to be
-        evaluated.
-    task_args : list / dictionary
-        The optional additional argument to the ``task`` function.
-    task_kwargs : list / dictionary
-        The optional additional keyword argument to the ``task`` function.
-    progress_bar : ProgressBar
-        Progress bar class instance for showing progress.
-
-    Returns
-    --------
-    result : list
-        The result list contains the value of
-        ``task(value, *task_args, **task_kwargs)`` for
-        each value in ``values``.
-
-    """
-
-    os.environ["QUTIP_IN_PARALLEL"] = "TRUE"
-    kw = qt.parallel._default_kwargs()
-    if "num_cpus" in kwargs:
-        kw["num_cpus"] = kwargs["num_cpus"]
-
-    try:
-        progress_bar = kwargs["progress_bar"]
-        if progress_bar is True:
-            progress_bar = qt.ui.progressbar.TextProgressBar()
-    except:
-        progress_bar = qt.ui.progressbar.BaseProgressBar()
-
-    batch_size = kwargs.get("batch_size", 100)
-    async_timeout = kwargs.get("async_timeout", 0.1)
-    hdf5_path = kwargs.get("hdf5_path", "/local_scratch/jlangbehn/my_parallel.hdf5")
-    hdf5_append = kwargs.get("hdf5_append", True)
-
-    logger.debug('Batch size %s', batch_size)
-    logger.debug('Pickle filepath: %s', hdf5_path)
-    logger.debug('HDF5 append: %s', hdf5_append)
-
-    progress_bar.start(len(values))
-    nfinished = [0]
-
-    def _update_progress_bar(x):
-        nfinished[0] += 1
-        progress_bar.update(nfinished[0])
-
-    def extract_data(async_res):
-        data = async_res.get()
-        return data[0], data[1], data[2].raw_out  # , data[3]
-
-    try:
-        pool = mp.Pool(processes=kw["num_cpus"])
-
-        async_res = [
-            pool.apply_async(
-                task, (value,) + task_args, task_kwargs, _update_progress_bar
-            )
-            for value in values
-        ]
-
-        no_ready = 0
-        batch_list = []
-        batch_no = 0
-        while no_ready < len(async_res):
-            ready_list = np.array([ar.ready() for ar in async_res])
-            no_ready = sum(ready_list)
-
-            while no_ready >= len(batch_list) + batch_size:
-                ready_ind = np.arange(len(values))[ready_list]
-                new_batch_ind = list(set(ready_ind).difference(batch_list))[:batch_size]
-                batch_list += new_batch_ind
-                batch_no += 1
-                logger.debug('writing out BATCH #%s!', batch_no)
-                now = time.time()
-                if hdf5_append:
-                    f = h5py.File(hdf5_path, "a")
-                else:
-                    f = h5py.File(
-                        hdf5_path.rsplit(".", maxsplit=1)[0] + f"_#{batch_no}.hdf5", "w"
-                    )
-                try:
-                    mc_runs = f["mc_runs"]
-                except KeyError:
-                    mc_runs = f.create_group("mc_runs")
-                for i in new_batch_ind:
-                    grp = mc_runs.create_group(str(i))
-                    states_out, ss_out, e_ops, collapses = async_res[i].get()
-                    grp.create_dataset("states_out", data=states_out)
-                    grp.create_dataset("expect", data=e_ops.raw_out)
-                    grp.create_dataset("ss_out", data=ss_out)
-                    grp.create_dataset("collapses", data=collapses)
-                f.close()
-                logger.debug('BATCH #%s done. Writing time %.2f s', batch_no, time.time() - now)
-            for ar in async_res:
-                ar.wait(timeout=async_timeout)
-
-        pool.terminate()
-        pool.join()
-
-    except KeyboardInterrupt as e:
-        os.environ["QUTIP_IN_PARALLEL"] = "FALSE"
-        pool.terminate()
-        pool.join()
-        raise e
-
-    progress_bar.finished()
-    os.environ["QUTIP_IN_PARALLEL"] = "FALSE"
-    return [ar.get() for ar in async_res]
-
-
-
-class MyTextProgressBar(qt.ui.progressbar.TextProgressBar):
-    """
-    A simple text-based progress bar.
-    """
-
-    def __init__(self, iterations=0, chunk_size=10, replace=True):
-        self.chunk_size = chunk_size
-        if replace:
-            self.end = "\r"
-        else:
-            self.end = "\n"
-        super(MyTextProgressBar, self).start(iterations, chunk_size)
-
-    def start(self, iterations, chunk_size=None):
-        super(MyTextProgressBar, self).start(iterations, self.chunk_size)
-
-    def update(self, n):
-        p = (n / self.N) * 100.0
-        if p >= self.p_chunk and p <= 100:
-            logger.debug(
-                "%.1f%% complete, elapsed %s, estimated time left %s",
-                p, self.time_elapsed(), self.time_remaining_est(p),
-            )
-            self.p_chunk += self.p_chunk_size
 
 
 def subspace_intersection(vec_a, vec_b, tol=1e-10, verbose=False):

@@ -6,6 +6,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 def degenarcy_partition(evals_list, decimals=10, plotting=False, bins=None):
+    """Return rounded eigenvalues and the index groups within their tolerance."""
     evals_unique = np.unique(evals_list.round(decimals=decimals))
     index_partition = [np.where(np.abs(evals_list - x) < 1 / (10 ** decimals))[0]
                        for x in evals_unique]
@@ -18,7 +19,7 @@ def degenarcy_partition(evals_list, decimals=10, plotting=False, bins=None):
         ax.set_xscale("log", base=10)
         ax.set_title("Adjacent energies difference  $E_{n+1} - E_{n}$")
         ax.axvline(10 ** (-decimals), color="red", label="Degeneracy cut-off")
-        ax.set_xlabel("$\Delta E$")
+        ax.set_xlabel(r"$\Delta E$")
         ax.set_ylabel("Count")
         ax.legend()
         plt.show()
@@ -26,6 +27,7 @@ def degenarcy_partition(evals_list, decimals=10, plotting=False, bins=None):
 
 
 def projector_eigenvalues(proj, subspace=None):
+    """Return projector eigenvalues, optionally in a row-wise orthonormal basis."""
     if subspace is None:
         return np.linalg.eigvalsh(np.array(proj))
 
@@ -33,6 +35,7 @@ def projector_eigenvalues(proj, subspace=None):
     return np.linalg.eigvalsh(sub_proj)
 
 def simultaneous_diagonalization(op1, op2, verbose=False, **kwargs):
+    """Diagonalize the second Hermitian operator within eigenspaces of the first."""
     op1_evals, op1_evecs = np.linalg.eigh(op1)
     op1_evals_unique, op1_partition = degenarcy_partition(op1_evals, **kwargs)
 
