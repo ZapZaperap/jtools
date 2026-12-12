@@ -1,3 +1,7 @@
+import logging
+
+logger = logging.getLogger(__name__)
+
 import numpy as np
 from jtools import shape_tools
 from scipy.signal import hilbert
@@ -86,7 +90,7 @@ def bose_einstein(ω, kwargs):
     elif isinstance(ω, (list, np.ndarray)):
         return _bose_einstein_vec(ω, kwargs)
     else:
-        print(f"Type: {type(ω)}")
+        logger.debug('Type: %s', type(ω))
         raise TypeError
 
 def jω_ohmic(ω, kwargs):

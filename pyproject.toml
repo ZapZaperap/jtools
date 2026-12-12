@@ -15,7 +15,6 @@ dependencies = [
     "qutip>=4.7.1",
     "scipy>=1.6",
     "sympy>=1.12",
-    "tqdm",
 ]
 
 [tool.setuptools]

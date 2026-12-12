@@ -2,8 +2,11 @@
 Collection of helper functions involving QuTip
 Contact: Josias Langbehn JLangbehn@zedat.fu-berlin.de
 """
+import logging
+
+logger = logging.getLogger(__name__)
+
 import os
-import sys
 
 import numpy as np
 import qutip as qt
@@ -24,7 +27,6 @@ from functools import reduce
 import itertools
 
 import json
-import tqdm
 
 from typing import Sequence, List, Tuple
 
@@ -322,7 +324,9 @@ def kop_from_vec(vec, B, N, q, k, verbose=False, obc=False):
     
     il_range = range(N-1) if obc else range(N)
     vec_mat = vec.reshape(len(il_range), nB)
-    for a in tqdm.tqdm(range(nB), total=nB, disable=not verbose):
+    if verbose:
+        logger.debug("Embedding %d basis operators on a chain of length %d", nB, N)
+    for a in range(nB):
         op_qt = globalize_operator(qt.Qobj(B[a], dims=[k*[q],k*[q]]), N)
         for il in il_range:
             c = vec_mat[il, a]
@@ -422,9 +426,9 @@ def calc_kernelizer(B, ψ_target, N, k, obc=False, sanity_check=False):
         kernelizer_qt = [kop_from_vec(x, B, N, k=k, q=q, obc=obc) for x in kernelizer_vecs.T]
         kernelizer_ops = np.array([x.full() for x in kernelizer_qt])
         kernelizer_dim = np.linalg.matrix_rank(kernelizer_ops.reshape(kernelizer_ops.shape[0], 3**(2*N)))
-        print(f"Kernelizer dimension:\t{kernelizer_dim}")
-        print(f"Hermiticity check:\t{all([x.isherm for x in kernelizer_qt])}")
-        print(f"Norm check:\t{np.array([(x * ψ_target).norm() for x in kernelizer_qt])}")
+        logger.debug('Kernelizer dimension:\t%s', kernelizer_dim)
+        logger.debug('Hermiticity check:\t%s', all([x.isherm for x in kernelizer_qt]))
+        logger.debug('Norm check:\t%s', np.array([(x * ψ_target).norm() for x in kernelizer_qt]))
     
     return G, kernelizer_vecs
 
@@ -532,8 +536,8 @@ def permute_operator_on_indices(op, ind, verbose=False):
     perm[~mask] = np.arange(len(ind), n_subs)
 
     if verbose:
-        print(f"perm = {perm}")
-        print(f"mask = {mask}")
+        logger.debug('perm = %s', perm)
+        logger.debug('mask = %s', mask)
     out = permute_operator(op, perm)
     return out
 
@@ -737,9 +741,9 @@ def swap_ends_operator(op, qutip=True):
     """
     n_subs = len(op.dims[0])
     perm = list(range(n_subs))
-    print(perm)
+    logger.debug('%s', perm)
     perm[0], perm[-1] = perm[-1], perm[0]
-    print(perm)
+    logger.debug('%s', perm)
     return permute_operator(op, perm, qutip=qutip)
 
 def ptrace(op, sel):
@@ -1077,16 +1081,14 @@ def lc_basis(basis, vec):
 
 
 def resample_trajectories(traj_arr, no_resamplings, verbose=True):
+    if verbose:
+        logger.debug("Resampling %d trajectories %d times", traj_arr.shape[0], no_resamplings)
     resampling_indices = np.random.choice(
         traj_arr.shape[0], (traj_arr.shape[0], no_resamplings), replace=True
     )
     traj_resampled = np.zeros(shape=(no_resamplings, traj_arr.shape[1]))
     for i, sample_ind in enumerate(resampling_indices.T):
-        if verbose:
-            print(f"Resampling {i + 1} / {no_resamplings}", end="\r")
         traj_resampled[i] = np.mean(traj_arr[sample_ind, :], axis=0)
-    if verbose:
-        print("")
     mean_out = np.mean(traj_resampled, axis=0)
     std_out = traj_resampled.std(axis=0)
     return mean_out, std_out
@@ -1286,9 +1288,9 @@ def my_parallel_map(task, values, task_args=tuple(), task_kwargs={}, **kwargs):
     hdf5_path = kwargs.get("hdf5_path", "/local_scratch/jlangbehn/my_parallel.hdf5")
     hdf5_append = kwargs.get("hdf5_append", True)
 
-    print(f"Batch size {batch_size}")
-    print(f"Pickle filepath: {hdf5_path}")
-    print(f"HDF5 append: {hdf5_append}")
+    logger.debug('Batch size %s', batch_size)
+    logger.debug('Pickle filepath: %s', hdf5_path)
+    logger.debug('HDF5 append: %s', hdf5_append)
 
     progress_bar.start(len(values))
     nfinished = [0]
@@ -1323,7 +1325,7 @@ def my_parallel_map(task, values, task_args=tuple(), task_kwargs={}, **kwargs):
                 new_batch_ind = list(set(ready_ind).difference(batch_list))[:batch_size]
                 batch_list += new_batch_ind
                 batch_no += 1
-                print(f"\nwriting out BATCH #{batch_no}!")
+                logger.debug('writing out BATCH #%s!', batch_no)
                 now = time.time()
                 if hdf5_append:
                     f = h5py.File(hdf5_path, "a")
@@ -1343,10 +1345,7 @@ def my_parallel_map(task, values, task_args=tuple(), task_kwargs={}, **kwargs):
                     grp.create_dataset("ss_out", data=ss_out)
                     grp.create_dataset("collapses", data=collapses)
                 f.close()
-                print(
-                    f"\t BATCH #{batch_no} done. Writing time {time.time() - now:.2f} s"
-                )
-                print("Done!")
+                logger.debug('BATCH #%s done. Writing time %.2f s', batch_no, time.time() - now)
             for ar in async_res:
                 ar.wait(timeout=async_timeout)
 
@@ -1384,14 +1383,10 @@ class MyTextProgressBar(qt.ui.progressbar.TextProgressBar):
     def update(self, n):
         p = (n / self.N) * 100.0
         if p >= self.p_chunk and p <= 100:
-            print(
-                str(dt.datetime.now())
-                + "\t%4.1f%%." % p
-                + " Run time: %s." % self.time_elapsed()
-                + " Est. time left: %s" % self.time_remaining_est(p),
-                end=self.end,
+            logger.debug(
+                "%.1f%% complete, elapsed %s, estimated time left %s",
+                p, self.time_elapsed(), self.time_remaining_est(p),
             )
-            sys.stdout.flush()
             self.p_chunk += self.p_chunk_size
 
 
@@ -1399,7 +1394,7 @@ def subspace_intersection(vec_a, vec_b, tol=1e-10, verbose=False):
     if len(vec_a) == 0 or len(vec_b) == 0:
         return []
     if vec_a.shape[1] != vec_b.shape[1]:
-        print(f"Shapes mismatch: {vec_a.shape} \t {vec_b.shape}")
+        logger.debug('Shapes mismatch: %s \t %s', vec_a.shape, vec_b.shape)
         raise ValueError
     if len(vec_a) == 0 or len(vec_b) == 0:
         return []
@@ -1419,10 +1414,10 @@ def subspace_intersection(vec_a, vec_b, tol=1e-10, verbose=False):
     dim_ab = np.linalg.matrix_rank(vec_ab, tol=tol)
     dim_acab = np.linalg.matrix_rank(ns_ab, tol=tol)
     if verbose:
-        print(f"dim(A) = {dim_a} \t dim(B) = {dim_b} \t dim(A+B) = {dim_ab}")
-        print(f"\t => dim(A∩B) = {dim_acab}")
+        logger.debug('dim(A) = %s \t dim(B) = %s \t dim(A+B) = %s', dim_a, dim_b, dim_ab)
+        logger.debug('=> dim(A∩B) = %s', dim_acab)
     if dim_ab != dim_a + dim_b - dim_acab:
-        print("Sanity check: failed!")
+        logger.debug('Sanity check: failed!')
 
     return ns_ab
 
@@ -1434,7 +1429,7 @@ def orthogonal_complement(vecs, parent_space=None, verbose=False):
         return scipy.linalg.null_space(vecs).T.conj()
     p_vecs = (np.linalg.pinv(parent_space.T) @ vecs.T).T
     if verbose:
-        print("Min norm after pseudo inverse: ", min([np.linalg.norm(x) for x in p_vecs]))
+        logger.debug('Min norm after pseudo inverse: %s', min([np.linalg.norm(x) for x in p_vecs]))
     ortho_vecs = orthogonal_complement(p_vecs)
     return (ortho_vecs @ parent_space).conj()
 
@@ -1503,8 +1498,8 @@ def gram_schmidt_keep_first(V, *, normalize=True, eps=1e-12, sanity_check=False)
         rank_after = np.linalg.matrix_rank(Q[keep])
         rank_total = np.linalg.matrix_rank(np.concatenate([V,Q[keep]]))
         
-        print(f"Rank before {rank_before} \t Rank after {rank_after} \t Rank total {rank_total}")
-        print("Orthogonality: ")
+        logger.debug('Rank before %s \t Rank after %s \t Rank total %s', rank_before, rank_after, rank_total)
+        logger.debug('Orthogonality:')
         display(qt.Qobj(Q[keep] @ Q[keep].conj().T))
 
     return Q, keep
@@ -1545,7 +1540,8 @@ def build_full_operators_for_indices(r_indices, ql_operators, N, q, return_ops_i
             ops.append((sites, a))
     ql_basis = np.zeros(shape=(len(ops), q**N, q**N), dtype=complex)
 
-    for i, (sites, a) in tqdm.tqdm(enumerate(ops), total=len(ops)):
+    logger.debug("Embedding %d operators on a chain of length %d", len(ops), N)
+    for i, (sites, a) in enumerate(ops):
         k = len(sites)
         op_k = scipy.sparse.csr_matrix(ql_operators[k][a])
         op_full = embed_k_site_operator_sparse(op_k=op_k, sites=sites, dims=N*[q])
@@ -1638,12 +1634,10 @@ def orthogonalize_overcomplete(vecs, tol=1e-10, sanity_check=False):
         plt.show()
 
         post_rank = np.linalg.matrix_rank(ns2)
-        print("norms: ", [np.linalg.norm(x) for x in ns2])
-        print("Rank before: ", pre_rank)
-        print("Rank after: ", post_rank)
-        print(
-            "Rank before + after: ", np.linalg.matrix_rank(np.concatenate((vecs, ns2)))
-        )
+        logger.debug('norms: %s', [np.linalg.norm(x) for x in ns2])
+        logger.debug('Rank before: %s', pre_rank)
+        logger.debug('Rank after: %s', post_rank)
+        logger.debug('Rank before + after: %s', np.linalg.matrix_rank(np.concatenate((vecs, ns2))))
 
     return ns2
 
@@ -1689,7 +1683,7 @@ def search_ratio(l, a, sanity_check=False):
     nom = l[i[0]][0]
     denom = l[i[1]][0]
     if sanity_check:
-        print(f"|a - n/m| = \t{abs(a - nom / denom):.4f}")
+        logger.debug('|a - n/m| = \t%.4f', abs(a - nom / denom))
 
     return Fraction(nom, denom)
 
@@ -1731,7 +1725,7 @@ def vec_in_subspaceQ(vec, basis, verbose=False):
     pre_rank = np.linalg.matrix_rank(basis)
     post_rank = np.linalg.matrix_rank(np.vstack([basis, vec]))
     if verbose:
-        print(f"pre rank: {pre_rank} \t post rank: {post_rank}")
+        logger.debug('pre rank: %s \t post rank: %s', pre_rank, post_rank)
     if pre_rank == post_rank:
         return True
     elif pre_rank < post_rank:

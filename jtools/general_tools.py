@@ -1,3 +1,7 @@
+import logging
+
+logger = logging.getLogger(__name__)
+
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -44,7 +48,7 @@ def simultaneous_diagonalization(op1, op2, verbose=False, **kwargs):
 
         for c2_eval, part2 in zip(op2_evals_unique, op2_partition):
             if verbose:
-                print((c1_eval, c2_eval))
+                logger.debug('%s', (c1_eval, c2_eval))
             eval_combinations.append((c1_eval, c2_eval))
             c2_evecs = op2_evecs[:, part2]
             out = np.hstack((out, c1_evecs @ c2_evecs))
