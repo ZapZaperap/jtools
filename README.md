@@ -7,4 +7,4 @@ Shared scientific Python tools for the Ising reservoir, measurement-based coolin
 - `jtools/general_tools.py`, `jtools/nquad_vec.py`, and `jtools/plotting_tools.py` provide linear algebra, integration, and plotting utilities.
 - `jtools/mathematica/MTools.m` contains Wolfram Language utilities.
 
-Install the Python package from the repository root with `python -m pip install .`. The QuTiP 5 port is in progress.
+Install the Python package from the repository root with `python -m pip install .`. For the shared research environment, install the pinned dependencies and the package together with `python -m pip install -r requirements.txt .`. The shared pins passed Python 3.14 smoke checks with QuTiP 5.3.1 and also resolve for Python 3.13 on Linux.

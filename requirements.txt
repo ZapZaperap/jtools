@@ -1,0 +1,10 @@
+# Shared environment for jtools and the three research repositories.
+h5py==3.16.0
+ipykernel==7.4.0
+matplotlib==3.11.2
+nbstripout==0.9.2
+nlopt==2.11.0
+numpy==2.5.5
+qutip==5.3.1
+scipy==1.18.1
+sympy==1.14.0
