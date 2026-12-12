@@ -506,18 +506,16 @@ def permute_operator(op, perm, n_subs=None, qutip=True):
 
     if n_subs != len(perm):
         raise ValueError
+    if qutip:
+        return op.permute(list(perm))
+
     perm = np.array(perm)
-    #op_np = np.array(op)
     op_np = op.full()
     op_shape = op_np.shape
     op_np = op_np.reshape(*(op.dims[0] + op.dims[1]))
     perm = np.concatenate((perm, perm + n_subs))
 
-    op_np = op_np.transpose(perm).reshape(*op_shape)
-    if qutip:
-        return qt.Qobj(op_np, dims=op.dims)
-    else:
-        return op_np
+    return op_np.transpose(perm).reshape(*op_shape)
 
 def permute_operator_on_indices(op, ind, verbose=False):
     """
@@ -897,28 +895,43 @@ def globalize_operator(op, n, d=None, n_op=None, qutip=True):
 
 def globalize_and_rotate_op(op, n, d=None, qutip=True, qt5=False):
     """
-    Globalize op and rotate around the chain. Returns a list with each of the n possible rotations
+    Embed an operator and return an array with each of the n cyclic rotations.
     :param op: operator
-    :type op: qt.Qobjs
+    :type op: qt.Qobj or np.ndarray
     :param n: chain length
     :type n: int
-    :param d: local dimension
+    :param d: local dimension, required for NumPy input
     :type d: int
-    :param qutip: returns a qt.Qobj, otherwise returns np.ndarray
+    :param qutip: return an object array of Qobj instances if true
     :type qutip: bool
-    :return: list of operators
-    :rtype: list
+    :param qt5: explicitly convert QuTiP results to CSR
+    :return: rotated operators as an object array or a stack of dense matrices
+    :rtype: np.ndarray
     """
-    n_subs = n
+    if not qutip and not isinstance(op, qt.Qobj):
+        op = np.asarray(op)
+        if d is None or d < 2:
+            raise ValueError("NumPy input requires a local dimension of at least two")
+        n_op = next((sites for sites in range(1, n + 1) if op.shape == (d**sites, d**sites)), None)
+        if n_op is None:
+            raise ValueError("Operator shape does not match the local dimension and chain length")
+
+        op_global = globalize_operator(op, n, d=d, n_op=n_op, qutip=False)
+        tensor = op_global.reshape((d,) * (2 * n))
+        rotations = []
+        for i in range(n):
+            perm = np.roll(np.arange(n), i)
+            axes = np.concatenate((perm, perm + n))
+            rotations.append(tensor.transpose(axes).reshape(op_global.shape))
+        return np.stack(rotations)
+
     op_global = globalize_operator(op, n, d=d)
-    if qutip:
-        if qt5:
-            return np.fromiter((rotate_operator(op_global, i, qutip=qutip, n_subs=n_subs).to("csr") for i in range(n)), dtype=qt.Qobj)
-        else:
-            return np.fromiter((rotate_operator(op_global, i, qutip=qutip, n_subs=n_subs) for i in range(n)),
-                               dtype=qt.Qobj)
-    else:
-        return np.array([rotate_operator(op_global, i, qutip=qutip, n_subs=n_subs) for i in range(n)])
+    rotations = (rotate_operator(op_global, i) for i in range(n))
+    if not qutip:
+        return np.stack([rotation.full() for rotation in rotations])
+    if qt5:
+        rotations = (rotation.to("csr") for rotation in rotations)
+    return np.fromiter(rotations, dtype=object, count=n)
 
 
 def s2_state(j, ms, s1=1, s2=1):
